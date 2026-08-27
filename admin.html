@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Add a coin — RobinhoodMemes admin</title>
+<style>
+  :root{
+    --bg:#0A0D0A; --surface:#12160F; --surface-2:#191E15; --line: rgba(230,255,235,0.08);
+    --green:#CFF109; --green-dim: rgba(207,241,9,0.15);
+    --red:#FF5C5C; --text:#E9F5EA; --text-dim:#8FA290; --text-faint:#5C6B5D;
+  }
+  *{box-sizing:border-box;}
+  body{
+    background:var(--bg); color:var(--text); font-family:'IBM Plex Mono', monospace;
+    max-width:520px; margin:60px auto; padding:0 20px;
+  }
+  h1{ font-size:20px; margin-bottom:6px; }
+  .sub{ color:var(--text-faint); font-size:13px; margin-bottom:32px; }
+  .field{ margin-bottom:16px; }
+  label{ display:block; font-size:12px; color:var(--text-dim); margin-bottom:6px; }
+  input{
+    width:100%; background:var(--surface-2); border:1px solid var(--line); border-radius:7px;
+    padding:11px 12px; color:var(--text); font-family:inherit; font-size:14px;
+  }
+  input:focus{ outline:none; border-color:var(--green); }
+  .hint{ font-size:11px; color:var(--text-faint); margin-top:5px; }
+  button{
+    width:100%; background:var(--green); color:#04150a; border:none; border-radius:8px;
+    padding:13px; font-weight:700; font-size:14px; cursor:pointer; font-family:inherit;
+    margin-top:8px;
+  }
+  button:disabled{ opacity:0.5; cursor:not-allowed; }
+  .status{ margin-top:16px; padding:12px 14px; border-radius:8px; font-size:13px; display:none; line-height:1.5; }
+  .status.show{ display:block; }
+  .status.ok{ background:var(--green-dim); color:var(--green); border:1px solid rgba(207,241,9,0.3); }
+  .status.err{ background:rgba(255,92,92,0.1); color:var(--red); border:1px solid rgba(255,92,92,0.25); }
+  .divider{ border-top:1px solid var(--line); margin:28px 0; }
+  a{ color:var(--green); }
+</style>
+</head>
+<body>
+  <h1>Add a coin manually</h1>
+  <div class="sub">No payment, no chain check — this goes straight into the directory. Keep this page's link to yourself.</div>
+
+  <div class="field">
+    <label>Admin secret</label>
+    <input type="password" id="fSecret" placeholder="Set via ADMIN_SECRET in Vercel">
+    <div class="hint">Saved in your browser only, so you don't retype it every time.</div>
+  </div>
+
+  <div class="divider"></div>
+
+  <div class="field">
+    <label>Dexscreener link</label>
+    <input type="text" id="fDex" placeholder="https://dexscreener.com/robinhood/0x...">
+  </div>
+  <div class="field">
+    <label>Name <span style="color:var(--text-faint)">(optional — auto-pulled if blank)</span></label>
+    <input type="text" id="fName" placeholder="Leave blank to pull from Dexscreener">
+  </div>
+  <div class="field">
+    <label>Ticker <span style="color:var(--text-faint)">(optional — auto-pulled if blank)</span></label>
+    <input type="text" id="fTicker" placeholder="Leave blank to pull from Dexscreener">
+  </div>
+  <div class="field">
+    <label>Image URL <span style="color:var(--text-faint)">(optional)</span></label>
+    <input type="text" id="fImage" placeholder="Leave blank to auto-pull from Dexscreener">
+  </div>
+
+  <button id="submitBtn" onclick="submitCoin()">Add to directory</button>
+  <div class="status" id="status"></div>
+
+  <div class="divider"></div>
+  <div class="hint">Prefer bulk? <a href="/api/seed" target="_blank">/api/seed</a> re-runs the original launch list. This page is for one-off additions.</div>
+
+<script>
+  // Remember the secret locally so it's not retyped every visit. This never
+  // leaves the browser except as a header on the add-coin request itself.
+  const saved = window.localStorage ? localStorage.getItem("rhm_admin_secret") : null;
+  if (saved) document.getElementById("fSecret").value = saved;
+
+  async function submitCoin(){
+    const secret = document.getElementById("fSecret").value.trim();
+    const dexscreenerUrl = document.getElementById("fDex").value.trim();
+    const name = document.getElementById("fName").value.trim();
+    const ticker = document.getElementById("fTicker").value.trim();
+    const imageUrl = document.getElementById("fImage").value.trim();
+    const btn = document.getElementById("submitBtn");
+    const statusEl = document.getElementById("status");
+
+    statusEl.className = "status";
+    if (!secret) {
+      statusEl.className = "status show err";
+      statusEl.textContent = "Enter the admin secret.";
+      return;
+    }
+    if (!dexscreenerUrl) {
+      statusEl.className = "status show err";
+      statusEl.textContent = "Enter a Dexscreener link.";
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = "Adding…";
+
+    try {
+      const res = await fetch("/api/admin-add", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-admin-secret": secret },
+        body: JSON.stringify({ dexscreenerUrl, name, ticker, imageUrl })
+      });
+      const data = await res.json();
+
+      if (!res.ok || !data.ok) {
+        statusEl.className = "status show err";
+        statusEl.textContent = data.error || "Something went wrong.";
+      } else {
+        if (window.localStorage) localStorage.setItem("rhm_admin_secret", secret);
+        statusEl.className = "status show ok";
+        statusEl.textContent = `Added: ${data.listing.name} ($${data.listing.ticker})`;
+        document.getElementById("fDex").value = "";
+        document.getElementById("fName").value = "";
+        document.getElementById("fTicker").value = "";
+        document.getElementById("fImage").value = "";
+      }
+    } catch (e) {
+      statusEl.className = "status show err";
+      statusEl.textContent = "Couldn't reach the server. Try again.";
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Add to directory";
+    }
+  }
+</script>
+</body>
+</html>
